@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>超市管家 · 过期提醒</title>
+
+    <!-- ===== PWA 相关 ===== -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#2f7e6b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="超市管家">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+        body { background: #f2f5f9; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 12px; }
+        .app-container { max-width: 500px; width: 100%; background: white; border-radius: 32px; box-shadow: 0 20px 40px rgba(0,0,0,0.08), 0 8px 20px rgba(0,0,0,0.06); overflow: hidden; display: flex; flex-direction: column; max-height: 90vh; }
+        .app-header { padding: 22px 20px 12px 20px; background: white; border-bottom: 1px solid #eef2f6; }
+        .app-header h1 { font-size: 1.8rem; font-weight: 700; color: #0b2b3c; display: flex; align-items: center; gap: 8px; letter-spacing: -0.5px; }
+        .app-header h1 i { color: #2f7e6b; font-size: 1.9rem; }
+        .app-header p { color: #5e6f7e; font-size: 0.9rem; margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+        .scroll-area { flex: 1; overflow-y: auto; padding: 8px 16px 20px 16px; display: flex; flex-direction: column; gap: 20px; }
+        .category-bar { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 0 4px 0; border-bottom: 1px solid #e9edf2; margin-bottom: 4px; }
+        .category-chip { background: #f0f4f8; border-radius: 30px; padding: 8px 18px; font-size: 0.9rem; font-weight: 500; color: #2d4b5e; border: 1px solid transparent; transition: all 0.15s; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .category-chip i { font-size: 0.8rem; color: #627b8c; }
+        .category-chip.active { background: #2f7e6b; color: white; border-color: #2f7e6b; }
+        .category-chip.active i { color: white; }
+        .add-card { background: #ffffff; border-radius: 24px; padding: 18px; box-shadow: 0 4px 12px rgba(0,0,0,0.02); border: 1px solid #e6ecf2; display: flex; flex-direction: column; gap: 14px; }
+        .add-title { font-weight: 600; color: #0b2b3c; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; }
+        .add-title i { color: #2f7e6b; }
+        .form-row { display: flex; flex-wrap: wrap; gap: 10px; }
+        .form-group { flex: 1 1 calc(50% - 5px); min-width: 120px; }
+        .form-group.full { flex: 1 1 100%; }
+        label { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; color: #5e6f7e; display: block; margin-bottom: 4px; }
+        label .editable-tag { color: #2f7e6b; font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 0.7rem; }
+        input, select { width: 100%; padding: 10px 12px; border-radius: 14px; border: 1.5px solid #dbe2e9; background: #fafcfe; font-size: 0.95rem; transition: 0.15s; color: #1a2b36; }
+        input:focus, select:focus { outline: none; border-color: #2f7e6b; background: white; box-shadow: 0 0 0 3px rgba(47,126,107,0.1); }
+        input[readonly] { background: #eef3f8; color: #2d4b5e; font-weight: 500; border-color: #cddae6; }
+        input.editable { background: white; border-color: #b8d4cc; }
+        .photo-upload { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .photo-preview { width: 60px; height: 60px; border-radius: 16px; background: #ecf1f7; display: flex; align-items: center; justify-content: center; color: #8a9aa8; font-size: 1.4rem; overflow: hidden; border: 1px dashed #b8c9d6; flex-shrink: 0; position: relative; }
+        .photo-preview img { width: 100%; height: 100%; object-fit: cover; }
+        .ocr-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(47,126,107,0.75); display: flex; flex-direction: column; align-items: center; justify-content: center; color: white; font-size: 0.65rem; font-weight: 600; gap: 2px; }
+        .ocr-overlay .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .upload-btn { background: #eef3f8; border: none; padding: 10px 16px; border-radius: 30px; font-size: 0.9rem; font-weight: 500; color: #1e4a5e; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: 0.15s; border: 1px solid #cddae6; }
+        .upload-btn i { color: #2f7e6b; }
+        .upload-btn:hover { background: #e2eaf2; }
+        .upload-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        #photoInput { display: none; }
+        .recognition-hint { font-size: 0.75rem; color: #2f7e6b; display: flex; align-items: center; gap: 6px; margin-top: -4px; }
+        .recognition-hint i { font-size: 0.7rem; }
+        .btn-primary { background: #2f7e6b; color: white; border: none; border-radius: 40px; padding: 14px; font-weight: 600; font-size: 1rem; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; transition: 0.15s; box-shadow: 0 6px 14px rgba(47,126,107,0.25); border: 1px solid #2a6e5d; }
+        .btn-primary:hover { background: #266b5b; transform: scale(1.01); }
+        .btn-primary i { font-size: 1rem; }
+        .expiry-list { display: flex; flex-direction: column; gap: 12px; }
+        .expiry-item { background: white; border-radius: 24px; padding: 14px 16px; display: flex; gap: 14px; align-items: center; box-shadow: 0 4px 12px rgba(0,0,0,0.02); border: 1px solid #e6ecf2; transition: 0.1s; position: relative; }
+        .expiry-item.expired { background: #fff4f2; border-left: 6px solid #d94e4e; }
+        .expiry-item.soon { background: #fff9e6; border-left: 6px solid #e6a017; }
+        .expiry-item.fresh { border-left: 6px solid #2f7e6b; }
+        .expiry-item.alert-two-months { border-left: 6px solid #e67e22; background: #fff6eb; }
+        .reminder-badge { position: absolute; top: 8px; right: 12px; background: #e67e22; color: white; font-size: 0.65rem; font-weight: 700; padding: 4px 8px; border-radius: 20px; display: flex; align-items: center; gap: 4px; box-shadow: 0 2px 8px rgba(230,126,34,0.3); animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+        .item-photo { width: 60px; height: 60px; border-radius: 18px; background: #ecf1f7; display: flex; align-items: center; justify-content: center; color: #8a9aa8; font-size: 1.8rem; flex-shrink: 0; overflow: hidden; }
+        .item-photo img { width: 100%; height: 100%; object-fit: cover; }
+        .item-info { flex: 1; min-width: 0; }
+        .item-name { font-weight: 700; font-size: 1rem; color: #0b2b3c; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .item-category { font-size: 0.7rem; background: #eef3f8; padding: 3px 8px; border-radius: 30px; color: #3f6478; font-weight: 500; display: inline-block; margin-top: 4px; }
+        .item-date { font-size: 0.8rem; color: #5e6f7e; display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+        .item-date i { font-size: 0.7rem; color: #7d93a5; }
+        .item-meta { font-size: 0.75rem; color: #7d93a5; display: flex; gap: 12px; margin-top: 4px; flex-wrap: wrap; }
+        .item-meta span { display: flex; align-items: center; gap: 4px; }
+        .badge { font-size: 0.7rem; font-weight: 700; padding: 4px 8px; border-radius: 30px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; background: #e9edf2; color: #334e5e; }
+        .badge.expired { background: #d94e4e; color: white; }
+        .badge.soon { background: #e6a017; color: white; }
+        .badge.fresh { background: #2f7e6b; color: white; }
+        .delete-btn { background: transparent; border: none; color: #a0b2c2; font-size: 1.1rem; cursor: pointer; padding: 8px 4px; transition: 0.15s; flex-shrink: 0; }
+        .delete-btn:hover { color: #d94e4e; }
+        .empty-message { text-align: center; padding: 40px 20px; color: #8a9aa8; font-size: 0.95rem; background: #fafdff; border-radius: 30px; border: 1px dashed #cddae6; }
+        .empty-message i { font-size: 2.2rem; color: #b8cad9; margin-bottom: 10px; display: block; }
+        .toast-message { background: #2f7e6b; color: white; padding: 12px 18px; border-radius: 40px; font-size: 0.9rem; font-weight: 500; box-shadow: 0 8px 18px rgba(0,0,0,0.1); display: flex; align-items: center; gap: 10px; margin: 0 0 12px 0; animation: fadeIn 0.2s ease; }
+        .toast-message.warning { background: #e67e22; }
+        .toast-message.reminder { background: #d94e4e; box-shadow: 0 8px 18px rgba(217,78,78,0.3); }
+        .toast-message.info { background: #3b7ea1; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+        .reminder-banner { background: #fff3e0; border: 2px solid #e67e22; border-radius: 18px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; animation: fadeIn 0.3s ease; }
+        .reminder-banner i { font-size: 1.5rem; color: #e67e22; }
+        .reminder-banner .reminder-text { flex: 1; font-size: 0.85rem; color: #7d5a2e; font-weight: 500; }
+        .reminder-banner .reminder-text strong { color: #b85e0a; }
+        @media (max-width: 400px) {
+            .form-group { flex: 1 1 100%; }
+            .item-photo { width: 50px; height: 50px; }
+            .app-header h1 { font-size: 1.5rem; }
+            .reminder-badge { font-size: 0.55rem; padding: 3px 6px; }
+        }
+        /* 安全区适配（iOS 刘海屏） */
+        .app-container { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <div class="app-header">
+        <h1><i class="fas fa-Store"></i> 超市管家</h1>
+        <p><i class="fas fa-camera"></i> 拍照识别 · 日期联动 · 提前两月提醒</p>
+    </div>
+
+    <div class="scroll-area" id="scrollArea">
+        <div class="category-bar" id="categoryBar"></div>
+        <div id="reminderBannerContainer"></div>
+
+        <div class="add-card">
+            <div class="add-title"><i class="fas fa-plus-circle"></i> 新商品</div>
+            <div class="form-row">
+                <div class="form-group full">
+                    <label>商品名称</label>
+                    <input type="text" id="productName" placeholder="例如：鲜牛奶（上传照片可自动识别）" maxlength="40">
+                </div>
+                <div class="form-group">
+                    <label>分类</label>
+                    <select id="productCategory">
+                        <option value="乳制品">🥛 乳制品</option>
+                        <option value="烘焙">🍞 烘焙</option>
+                        <option value="饮料">🧃 饮料</option>
+                        <option value="零食">🍪 零食</option>
+                        <option value="生鲜">🥬 生鲜</option>
+                        <option value="罐头">🥫 罐头</option>
+                        <option value="冷冻">❄️ 冷冻</option>
+                        <option value="其他">📦 其他</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>生产日期</label>
+                    <input type="date" id="productionDate">
+                </div>
+                <div class="form-group">
+                    <label>保质期(月)</label>
+                    <input type="number" id="shelfLifeMonths" min="1" max="120" step="1" value="12">
+                </div>
+                <div class="form-group full">
+                    <label>过期日期 <span class="editable-tag">（可修改，自动反推生产日期）</span></label>
+                    <input type="date" id="expiryDate" class="editable">
+                </div>
+            </div>
+
+            <div class="photo-upload">
+                <div class="photo-preview" id="previewContainer"><i class="fas fa-image"></i></div>
+                <button class="upload-btn" id="uploadPhotoBtn" type="button"><i class="fas fa-camera"></i> 拍照 / 上传</button>
+                <input type="file" id="photoInput" accept="image/*" capture="environment">
+            </div>
+            <div class="recognition-hint" id="recognitionHint"><i class="fas fa-magic"></i> 上传照片后将自动识别商品名称</div>
+            <button class="btn-primary" id="addProductBtn"><i class="fas fa-save"></i> 添加商品</button>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 4px;">
+            <span style="font-weight: 600; color: #0b2b3c; font-size: 1rem;"><i class="fas fa-clock" style="color: #2f7e6b;"></i> 保质期提醒</span>
+            <span id="itemCount" style="font-size:0.8rem; color:#5e6f7e;">0 件商品</span>
+        </div>
+        <div class="expiry-list" id="expiryList"></div>
+    </div>
+</div>
+
+<script>
+    (function() {
+        let products = [];
+        let activeCategory = '全部';
+        let currentPhotoBase64 = null;
+        let ocrInProgress = false;
+        const categories = ['全部', '乳制品', '烘焙', '饮料', '零食', '生鲜', '罐头', '冷冻', '其他'];
+
+        // ==================== 日期计算（稳健版） ====================
+        function calculateExpiryDate(productionDateStr, shelfLifeMonths) {
+            if (!productionDateStr || !shelfLifeMonths || shelfLifeMonths <= 0) return '';
+            const prod = new Date(productionDateStr);
+            if (isNaN(prod.getTime())) return '';
+            const originalDay = prod.getDate();
+            const totalMonths = prod.getFullYear() * 12 + prod.getMonth() + Number(shelfLifeMonths);
+            let expectedYear = Math.floor(totalMonths / 12);
+            let expectedMonth = totalMonths % 12;
+            if (expectedMonth < 0) { expectedMonth += 12; expectedYear -= 1; }
+            const newDate = new Date(prod);
+            newDate.setFullYear(expectedYear, expectedMonth, 1);
+            const lastDay = new Date(expectedYear, expectedMonth + 1, 0).getDate();
+            newDate.setDate(Math.min(originalDay, lastDay));
+            return isNaN(newDate.getTime()) ? '' : newDate.toISOString().split('T')[0];
+        }
+
+        function calculateProductionDate(expiryDateStr, shelfLifeMonths) {
+            if (!expiryDateStr || !shelfLifeMonths || shelfLifeMonths <= 0) return '';
+            const expiry = new Date(expiryDateStr);
+            if (isNaN(expiry.getTime())) return '';
+            const originalDay = expiry.getDate();
+            const totalMonths = expiry.getFullYear() * 12 + expiry.getMonth() - Number(shelfLifeMonths);
+            let expectedYear = Math.floor(totalMonths / 12);
+            let expectedMonth = totalMonths % 12;
+            if (expectedMonth < 0) { expectedMonth += 12; expectedYear -= 1; }
+            const newDate = new Date(expiry);
+            newDate.setFullYear(expectedYear, expectedMonth, 1);
+            const lastDay = new Date(expectedYear, expectedMonth + 1, 0).getDate();
+            newDate.setDate(Math.min(originalDay, lastDay));
+            return isNaN(newDate.getTime()) ? '' : newDate.toISOString().split('T')[0];
+        }
+
+        // ==================== 其他工具 ====================
+        function daysUntilExpiry(expiryDateStr) {
+            const today = new Date(); today.setHours(0,0,0,0);
+            const expiry = new Date(expiryDateStr);
+            if (isNaN(expiry.getTime())) return NaN;
+            expiry.setHours(0,0,0,0);
+            return Math.round((expiry - today) / (1000 * 60 * 60 * 24));
+        }
+        function getStatus(expiryDateStr) {
+            const days = daysUntilExpiry(expiryDateStr);
+            if (isNaN(days)) return 'fresh';
+            if (days < 0) return 'expired';
+            if (days <= 3) return 'soon';
+            return 'fresh';
+        }
+        function isTwoMonthReminder(expiryDateStr) {
+            const days = daysUntilExpiry(expiryDateStr);
+            return !isNaN(days) && days >= 0 && days <= 60;
+        }
+        function formatDate(dateStr) {
+            if (!dateStr) return '未设置';
+            try { const d = new Date(dateStr); return isNaN(d.getTime()) ? dateStr : d.toISOString().split('T')[0]; }
+            catch { return dateStr; }
+        }
+        function getDateOffset(offsetDays) {
+            const d = new Date(); d.setDate(d.getDate() + offsetDays);
+            return d.toISOString().split('T')[0];
+        }
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div'); div.textContent = text; return div.innerHTML;
+        }
+        function saveProducts() {
+            try { localStorage.setItem('supermarket_products_v2', JSON.stringify(products)); }
+            catch (e) { console.warn('保存失败', e); }
+        }
+        function loadProducts() {
+            try {
+                const stored = localStorage.getItem('supermarket_products_v2');
+                if (stored) {
+                    products = JSON.parse(stored).map(p => ({
+                        ...p, photo: p.photo || null, category: p.category || '其他',
+                        productionDate: p.productionDate || '', shelfLifeMonths: p.shelfLifeMonths || 12,
+                    }));
+                } else {
+                    const today = new Date();
+                    const mk = (offsetMonths, name, cat) => {
+                        const d = new Date(today); d.setMonth(d.getMonth() - offsetMonths);
+                        const pd = d.toISOString().split('T')[0];
+                        return { id: Date.now() + Math.random(), name, category: cat, productionDate: pd, shelfLifeMonths: 12, expiryDate: calculateExpiryDate(pd, 12), photo: null };
+                    };
+                    products = [mk(10, '鲜牛奶', '乳制品'), mk(11, '全麦面包', '烘焙'), mk(2, '橙汁', '饮料'), mk(1, '薯片', '零食')];
+                    saveProducts();
+                }
+            } catch (e) { console.warn('加载失败', e); products = []; }
+        }
+
+        // ==================== 渲染 ====================
+        function renderCategoryBar() {
+            const bar = document.getElementById('categoryBar');
+            bar.innerHTML = '';
+            const icons = { '全部':'fa-layer-group','乳制品':'fa-milk','烘焙':'fa-bread-slice','饮料':'fa-wine-bottle','零食':'fa-cookie-bite','生鲜':'fa-carrot','罐头':'fa-can-food','冷冻':'fa-snowflake','其他':'fa-box' };
+            categories.forEach(cat => {
+                const chip = document.createElement('div');
+                chip.className = `category-chip ${activeCategory === cat ? 'active' : ''}`;
+                chip.innerHTML = `<i class="fas ${icons[cat] || 'fa-tag'}"></i> ${cat}`;
+                chip.addEventListener('click', () => { activeCategory = cat; renderCategoryBar(); renderExpiryList(); });
+                bar.appendChild(chip);
+            });
+        }
+
+        function renderReminderBanner() {
+            const container = document.getElementById('reminderBannerContainer');
+            const urgentItems = products.filter(p => isTwoMonthReminder(p.expiryDate) && getStatus(p.expiryDate) !== 'expired');
+            if (urgentItems.length === 0) { container.innerHTML = ''; return; }
+            const names = urgentItems.map(p => p.name).join('、');
+            container.innerHTML = `
+                <div class="reminder-banner">
+                    <i class="fas fa-bell"></i>
+                    <div class="reminder-text">
+                        <strong>⚠️ 过期提醒</strong>：以下 ${urgentItems.length} 件商品将在两个月内过期：<br>
+                        <span style="font-weight:600;">${escapeHtml(names)}</span>
+                    </div>
+                </div>`;
+        }
+
+        function renderExpiryList() {
+            const listContainer = document.getElementById('expiryList');
+            const itemCountSpan = document.getElementById('itemCount');
+            let filtered = products;
+            if (activeCategory !== '全部') filtered = products.filter(p => p.category === activeCategory);
+            filtered.sort((a, b) => (new Date(a.expiryDate).getTime() || 0) - (new Date(b.expiryDate).getTime() || 0));
+            itemCountSpan.textContent = `${filtered.length} 件商品`;
+
+            if (filtered.length === 0) {
+                listContainer.innerHTML = `<div class="empty-message"><i class="fas fa-box-open"></i>暂无商品，添加一些吧</div>`;
+                return;
+            }
+
+            let html = '';
+            filtered.forEach(product => {
+                const status = getStatus(product.expiryDate);
+                const days = daysUntilExpiry(product.expiryDate);
+                const twoMonthFlag = isTwoMonthReminder(product.expiryDate);
+                let statusText = '', statusClass = '';
+                if (status === 'expired') { statusText = `已过期 ${Math.abs(days)} 天`; statusClass = 'expired'; }
+                else if (status === 'soon') { statusText = days === 0 ? '今天到期' : `${days} 天后到期`; statusClass = 'soon'; }
+                else { statusText = days > 0 ? `${days} 天后到期` : '新鲜'; statusClass = 'fresh'; }
+
+                const photoHtml = product.photo
+                    ? `<img src="${product.photo}" alt="商品照片">`
+                    : `<i class="fas fa-image" style="font-size: 1.8rem; color: #8a9aa8;"></i>`;
+                const reminderBadge = (twoMonthFlag && status !== 'expired')
+                    ? `<div class="reminder-badge"><i class="fas fa-bell"></i> 两月内过期</div>` : '';
+                const itemClass = twoMonthFlag && status !== 'expired' ? 'alert-two-months' : statusClass;
+
+                html += `
+                    <div class="expiry-item ${itemClass}" data-id="${product.id}">
+                        ${reminderBadge}
+                        <div class="item-photo">${photoHtml}</div>
+                        <div class="item-info">
+                            <div class="item-name">
+                                ${escapeHtml(product.name)}
+                                <span class="badge ${statusClass}">
+                                    <i class="fas ${status === 'expired' ? 'fa-exclamation-triangle' : status === 'soon' ? 'fa-hourglass-half' : 'fa-check-circle'}"></i>
+                                    ${statusText}
+                                </span>
+                            </div>
+                            <div class="item-category"><i class="fas fa-tag"></i> ${escapeHtml(product.category || '其他')}</div>
+                            <div class="item-meta">
+                                <span><i class="fas fa-seedling"></i> 生产: ${formatDate(product.productionDate)}</span>
+                                <span><i class="fas fa-hourglass"></i> 保质: ${product.shelfLifeMonths}个月</span>
+                            </div>
+                            <div class="item-date"><i class="fas fa-calendar-alt"></i> 过期: ${formatDate(product.expiryDate)}</div>
+                        </div>
+                        <button class="delete-btn" data-id="${product.id}" title="删除商品"><i class="fas fa-trash-alt"></i></button>
+                    </div>`;
+            });
+
+            listContainer.innerHTML = html;
+            document.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => { e.stopPropagation(); deleteProduct(Number(btn.dataset.id)); });
+            });
+            renderReminderBanner();
+        }
+
+        function deleteProduct(id) {
+            if (confirm('确定要删除这个商品吗？')) {
+                products = products.filter(p => p.id !== id);
+                saveProducts(); renderExpiryList(); showToastMessage('商品已删除');
+            }
+        }
+
+        function showToastMessage(msg, type = 'success') {
+            const scrollArea = document.getElementById('scrollArea');
+            const oldToast = document.querySelector('.toast-message');
+            if (oldToast) oldToast.remove();
+            const toast = document.createElement('div');
+            toast.className = `toast-message ${type === 'warning' ? 'warning' : type === 'reminder' ? 'reminder' : type === 'info' ? 'info' : ''}`;
+            let icon = 'fa-check-circle';
+            if (type === 'warning') icon = 'fa-exclamation-circle';
+            if (type === 'reminder') icon = 'fa-bell';
+            if (type === 'info') icon = 'fa-info-circle';
+            toast.innerHTML = `<i class="fas ${icon}"></i> ${msg}`;
+            scrollArea.prepend(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        // ==================== 添加商品 ====================
+        function addProduct() {
+            const nameInput = document.getElementById('productName');
+            const categorySelect = document.getElementById('productCategory');
+            const prodDateInput = document.getElementById('productionDate');
+            const shelfLifeInput = document.getElementById('shelfLifeMonths');
+            const expiryInput = document.getElementById('expiryDate');
+
+            const name = nameInput.value.trim();
+            const category = categorySelect.value;
+            const shelfLifeMonths = parseInt(shelfLifeInput.value, 10);
+
+            if (!name) { showToastMessage('请输入商品名称', 'warning'); return; }
+            if (!shelfLifeMonths || shelfLifeMonths <= 0) { showToastMessage('保质期月数必须大于0', 'warning'); return; }
+
+            let expiryDate = expiryInput.value;
+            if (!expiryDate) {
+                const pd = prodDateInput.value;
+                if (pd) expiryDate = calculateExpiryDate(pd, shelfLifeMonths);
+            }
+            if (!expiryDate) { showToastMessage('请填写生产日期或过期日期', 'warning'); return; }
+
+            let productionDate = prodDateInput.value;
+            if (!productionDate) {
+                productionDate = calculateProductionDate(expiryDate, shelfLifeMonths);
+            }
+
+            const newProduct = { id: Date.now(), name, category, productionDate, shelfLifeMonths, expiryDate, photo: currentPhotoBase64 };
+            products.push(newProduct);
+            saveProducts();
+
+            nameInput.value = '';
+            prodDateInput.value = getDateOffset(0);
+            shelfLifeInput.value = 12;
+            expiryInput.value = calculateExpiryDate(prodDateInput.value, 12);
+            currentPhotoBase64 = null;
+            document.getElementById('previewContainer').innerHTML = '<i class="fas fa-image"></i>';
+            document.getElementById('photoInput').value = '';
+            const hint = document.getElementById('recognitionHint');
+            hint.innerHTML = '<i class="fas fa-magic"></i> 上传照片后将自动识别商品名称';
+            hint.style.color = '#2f7e6b';
+
+            if (activeCategory !== '全部' && activeCategory !== category) {
+                activeCategory = '全部'; renderCategoryBar();
+            }
+            renderExpiryList();
+            showToastMessage('商品已添加');
+
+            if (isTwoMonthReminder(expiryDate) && getStatus(expiryDate) !== 'expired') {
+                setTimeout(() => showToastMessage(`⚠️ "${name}" 将在两个月内过期，请留意！`, 'reminder'), 400);
+            }
+        }
+
+        // ==================== 日期联动 ====================
+        function updateExpiryDate() {
+            const prodDate = document.getElementById('productionDate').value;
+            const shelfLife = document.getElementById('shelfLifeMonths').value;
+            const expiryInput = document.getElementById('expiryDate');
+            if (prodDate && shelfLife && Number(shelfLife) > 0) {
+                expiryInput.value = calculateExpiryDate(prodDate, parseInt(shelfLife, 10)) || '';
+            } else {
+                expiryInput.value = '';
+            }
+        }
+
+        function updateProductionDate() {
+            const expiryDate = document.getElementById('expiryDate').value;
+            const shelfLife = document.getElementById('shelfLifeMonths').value;
+            const prodDateInput = document.getElementById('productionDate');
+            if (expiryDate && shelfLife && Number(shelfLife) > 0) {
+                const prodDate = calculateProductionDate(expiryDate, parseInt(shelfLife, 10));
+                if (prodDate) prodDateInput.value = prodDate;
+            }
+        }
+
+        // ==================== 拍照识别（条形码 + OCR） ====================
+        function loadImage(src) {
+            return new Promise((resolve, reject) => {
+                const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src;
+            });
+        }
+
+        async function tryBarcodeRecognition(imageDataUrl) {
+            if (!('BarcodeDetector' in window)) return null;
+            try {
+                const detector = new BarcodeDetector({ formats: ['ean_13','ean_8','upc_a','upc_e','code_128'] });
+                const img = await loadImage(imageDataUrl);
+                const barcodes = await detector.detect(img);
+                if (!barcodes.length) return null;
+                const barcode = barcodes[0].rawValue;
+                if (!barcode) return null;
+                const resp = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json`);
+                const data = await resp.json();
+                if (data.status === 1 && data.product) {
+                    const name = data.product.product_name_zh || data.product.product_name || '';
+                    if (name) return { name: name.trim(), source: '条形码' };
+                }
+            } catch (e) { console.warn('条形码识别失败:', e); }
+            return null;
+        }
+
+        function extractProductName(text) {
+            if (!text) return '';
+            const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+            const noiseWords = ['净含量','生产日期','保质期','配料','营养成分','生产商','地址','电话','储存','食用方法','执行标准','许可证','SC','GB','www','http','条码','批号','规格','成分','热量','蛋白质','脂肪','碳水','钠','保质','贮存','开盖','即食','请','注意','商标','TM','®'];
+            const candidates = lines.filter(line => {
+                if (/^[\d\s.,:;()（）\-/+%]+$/.test(line)) return false;
+                if (noiseWords.some(w => line.includes(w))) return false;
+                if (line.length < 2) return false;
+                if (/^[A-Za-z0-9\s.,:;()（）\-/+%#&]+$/.test(line)) return false;
+                return true;
+            });
+            const chineseLines = candidates.filter(l => /[\u4e00-\u9fa5]/.test(l));
+            if (chineseLines.length) { chineseLines.sort((a,b) => b.length - a.length); return chineseLines[0].substring(0, 40); }
+            if (candidates.length) { candidates.sort((a,b) => b.length - a.length); return candidates[0].substring(0, 40); }
+            return '';
+        }
+
+        async function recognizeByOCR(imageDataUrl) {
+            if (typeof Tesseract === 'undefined') throw new Error('OCR引擎未加载');
+            const worker = await Tesseract.createWorker('chi_sim+eng', 1, {
+                logger: (m) => {
+                    if (m.status === 'recognizing text') {
+                        const hint = document.getElementById('recognitionHint');
+                        if (hint) hint.innerHTML = `<i class="fas fa-spinner fa-pulse"></i> 识别中... ${Math.round(m.progress * 100)}%`;
+                    }
+                }
+            });
+            try { const { data: { text } } = await worker.recognize(imageDataUrl); return text; }
+            finally { await worker.terminate(); }
+        }
+
+        async function recognizeProductFromImage(imageDataUrl) {
+            const barcodeResult = await tryBarcodeRecognition(imageDataUrl);
+            if (barcodeResult && barcodeResult.name) return barcodeResult;
+            const text = await recognizeByOCR(imageDataUrl);
+            const name = extractProductName(text);
+            if (name) return { name, source: 'OCR文字识别' };
+            throw new Error('无法识别商品名称，请手动输入');
+        }
+
+        async function handlePhotoUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) { showToastMessage('请选择图片文件', 'warning'); return; }
+
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                const base64 = e.target.result;
+                currentPhotoBase64 = base64;
+                const preview = document.getElementById('previewContainer');
+                preview.innerHTML = `<img src="${base64}" alt="预览">`;
+
+                if (ocrInProgress) return;
+                ocrInProgress = true;
+                const hint = document.getElementById('recognitionHint');
+                const uploadBtn = document.getElementById('uploadPhotoBtn');
+                uploadBtn.disabled = true;
+                hint.innerHTML = `<i class="fas fa-spinner fa-pulse"></i> 正在识别商品名称，请稍候...`;
+                hint.style.color = '#e67e22';
+
+                const overlay = document.createElement('div');
+                overlay.className = 'ocr-overlay';
+                overlay.innerHTML = `<div class="spinner"></div><span>识别中</span>`;
+                preview.appendChild(overlay);
+
+                try {
+                    const result = await recognizeProductFromImage(base64);
+                    const nameInput = document.getElementById('productName');
+                    if (nameInput && result.name) {
+                        nameInput.value = result.name;
+                        showToastMessage(`✅ 已识别：${result.name}（${result.source}）`, 'info');
+                        hint.innerHTML = `<i class="fas fa-check-circle"></i> 已识别：${escapeHtml(result.name)}（${result.source}）`;
+                        hint.style.color = '#2f7e6b';
+                    } else {
+                        hint.innerHTML = `<i class="fas fa-exclamation-circle"></i> 未能识别，请手动输入`;
+                        hint.style.color = '#e67e22';
+                        showToastMessage('未能识别出商品名称，请手动输入', 'warning');
+                    }
+                } catch (err) {
+                    console.error('识别错误:', err);
+                    hint.innerHTML = `<i class="fas fa-exclamation-circle"></i> 识别失败，请手动输入`;
+                    hint.style.color = '#d94e4e';
+                    showToastMessage('识别失败，请手动输入商品名称', 'warning');
+                } finally {
+                    ocrInProgress = false;
+                    uploadBtn.disabled = false;
+                    if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+                }
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        }
+
+        // ==================== 初始化 ====================
+        function init() {
+            loadProducts();
+
+            const prodDateInput = document.getElementById('productionDate');
+            const shelfLifeInput = document.getElementById('shelfLifeMonths');
+            const expiryInput = document.getElementById('expiryDate');
+
+            prodDateInput.value = getDateOffset(0);
+            shelfLifeInput.value = 12;
+            updateExpiryDate();
+
+            prodDateInput.addEventListener('change', updateExpiryDate);
+            shelfLifeInput.addEventListener('input', updateExpiryDate);
+            expiryInput.addEventListener('change', updateProductionDate);
+
+            renderCategoryBar();
+            renderExpiryList();
+
+            document.getElementById('addProductBtn').addEventListener('click', addProduct);
+
+            const uploadBtn = document.getElementById('uploadPhotoBtn');
+            const photoInput = document.getElementById('photoInput');
+            uploadBtn.addEventListener('click', () => photoInput.click());
+            photoInput.addEventListener('change', handlePhotoUpload);
+
+            document.getElementById('productName').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); addProduct(); }
+            });
+
+            setTimeout(() => {
+                const reminderItems = products.filter(p => isTwoMonthReminder(p.expiryDate) && getStatus(p.expiryDate) !== 'expired');
+                if (reminderItems.length > 0) showToastMessage(`⚠️ 有 ${reminderItems.length} 件商品将在两个月内过期`, 'reminder');
+            }, 800);
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    })();
+
+    // ==================== PWA Service Worker 注册 ====================
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('sw.js')
+                .then(reg => console.log('SW 已注册', reg.scope))
+                .catch(err => console.warn('SW 注册失败', err));
+        });
+    }
+</script>
+</body>
+</html>
